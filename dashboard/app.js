@@ -1,464 +1,207 @@
-// Pre-Token Alpha Radar Dashboard — Offline Institutional Terminal (No Network Requests)
-(function () {
-  'use strict';
+(() => {
+  const R = window.RADAR;
+  if (!R) return;
 
-  const DATA = window.RADAR;
-  if (!DATA) return;
-
-  const root = document.getElementById('app');
   const state = {
-    tab: 'all', // all | watchlist | early | live
+    tab: 'radar',
     q: '',
-    category: 'all',
-    chain: 'all',
-    capital: 'all',
-    sortKey: 'implied_value_usd',
-    sortDir: -1,
-    selectedSlug: DATA.rows[0] ? DATA.rows[0].slug : null,
+    lane: 'all',
+    cat: 'all',
+    verdict: 'all',
+    sort: 'rank',
+    selectedSlug: R.rows[0]?.slug ?? null,
   };
 
-  function readHashParams() {
-    const raw = window.location.hash.replace(/^#/, '');
-    if (!raw) return;
-    const p = new URLSearchParams(raw);
-    if (p.get('tab')) state.tab = p.get('tab');
-    if (p.get('q')) state.q = p.get('q');
-    if (p.get('category')) state.category = p.get('category');
-    if (p.get('chain')) state.chain = p.get('chain');
-    if (p.get('capital')) state.capital = p.get('capital');
-    if (p.get('p')) state.selectedSlug = p.get('p');
-  }
+  const fmtUsd = (n) => {
+    if (n === null || n === undefined) return '—';
+    if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+    if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+    if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+    return `$${Math.round(n)}`;
+  };
+  const fmtPct = (n) => (n === null || n === undefined ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function writeHashParams() {
-    const p = new URLSearchParams();
-    if (state.tab !== 'all') p.set('tab', state.tab);
-    if (state.q) p.set('q', state.q);
-    if (state.category !== 'all') p.set('category', state.category);
-    if (state.chain !== 'all') p.set('chain', state.chain);
-    if (state.capital !== 'all') p.set('capital', state.capital);
-    if (state.selectedSlug) p.set('p', state.selectedSlug);
-    const next = p.toString();
-    history.replaceState(null, '', next ? '#' + next : window.location.pathname);
-  }
+  document.getElementById('metaLine').textContent =
+    `Snapshot ${R.as_of} · Model ${R.model_version} · ${R.validation.live_peers} live peers · Floor ${fmtUsd(R.floor_usd)}`;
 
-  function fmtUsd(n) {
-    if (n === null || n === undefined || !Number.isFinite(n)) return 'n/a';
-    if (Math.abs(n) >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
-    if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
-    if (Math.abs(n) >= 1e3) return '$' + Math.round(n / 1e3) + 'K';
-    return '$' + Math.round(n);
-  }
+  // Integrity strip accounting for all 758 protocols
+  const acc = R.accounting;
+  const val = R.validation;
+  const keptNames = val.terms.filter((t) => t.kept).map((t) => t.name).join(' + ');
+  document.getElementById('integrityStrip').innerHTML = [
+    `<span class="pill info"><strong>${acc.total_protocols}</strong> Protocols Accounted</span>`,
+    `<span class="pill"><strong>${acc.watchlist_count}</strong> Watchlist + <strong>${acc.early_pretoken_count}</strong> Early = <strong>${acc.ranked_total}</strong> Ranked</span>`,
+    `<span class="pill"><strong>${acc.live_token_count}</strong> Live Token</span>`,
+    `<span class="pill"><strong>${acc.excluded_derivative_count}</strong> Excluded (Bridge/Staked/CEX)</span>`,
+    `<span class="pill good">2&times; Held-Out CV: ${val.baseline_rmse_a.toFixed(3)} &rarr; ${val.model_rmse_a.toFixed(3)} RMSE (${esc(keptNames)})</span>`,
+  ].join('');
 
-  function fmtPct(n) {
-    if (n === null || n === undefined || !Number.isFinite(n)) return 'n/a';
-    return (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
-  }
+  // KPI cards
+  const farmNow = R.rows.filter((r) => r.farm_verdict === 'FARM NOW');
+  const topNetHr = Math.max(...R.rows.map((r) => r.net_per_hour_usd));
+  const totalImplied = R.rows.reduce((s, r) => s + r.implied_value_usd, 0);
+  const rmseGain = ((1 - val.model_rmse_a / val.baseline_rmse_a) * 100).toFixed(1);
 
-  function fmtAge(days) {
-    if (days === null || days === undefined) return 'n/a';
-    if (days >= 365) return (days / 365).toFixed(1) + 'y';
-    return days + 'd';
-  }
+  document.getElementById('kpiGrid').innerHTML = [
+    { l: 'Ranked Pre-Token Value', v: fmtUsd(totalImplied), n: `${R.board_size} protocols (${R.watchlist_size} watchlist)` },
+    { l: 'Top Net $/hr Farm', v: `$${topNetHr.toFixed(0)}/hr`, n: `${farmNow.length} FARM NOW opportunities` },
+    { l: '2× Held-Out RMSE Gain', v: `-${rmseGain}%`, n: `Spearman ρ = ${val.oos_spearman.toFixed(3)} (OOS)` },
+    { l: 'Global Live Median', v: `${R.global_median_multiple.toFixed(3)}×`, n: `FDV/TVL across ${val.live_peers} peers` },
+  ].map((k) => `<div class="kpi"><div class="kpi-label">${k.l}</div><div class="kpi-val">${k.v}</div><div class="kpi-note">${k.n}</div></div>`).join('');
 
-  function el(tag, attrs, ...children) {
-    const node = document.createElement(tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        if (k === 'class') node.className = v;
-        else if (k === 'text') node.textContent = v;
-        else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
-        else if (v !== null && v !== undefined) node.setAttribute(k, String(v));
-      }
-    }
-    for (const c of children.flat()) {
-      if (c === null || c === undefined || c === false) continue;
-      node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
-    }
-    return node;
-  }
+  // Category filter options
+  const cats = [...new Set(R.rows.map((r) => r.category || 'Uncategorized'))].sort();
+  const catSel = document.getElementById('catSelect');
+  cats.forEach((c) => {
+    const opt = document.createElement('option');
+    opt.value = c;
+    opt.textContent = c;
+    catSel.appendChild(opt);
+  });
 
-  function getFilteredRows() {
-    if (state.tab === 'live') {
-      return DATA.live.filter((r) => {
-        if (state.category !== 'all' && (r.category || 'Uncategorized') !== state.category) return false;
-        if (state.chain !== 'all' && !(r.chains || []).includes(state.chain)) return false;
-        if (state.q) {
-          const q = state.q.toLowerCase();
-          if (!r.name.toLowerCase().includes(q) && !r.slug.toLowerCase().includes(q)) return false;
-        }
-        return true;
-      });
-    }
-
+  function filteredRows() {
     const q = state.q.trim().toLowerCase();
-    const filtered = DATA.rows.filter((r) => {
-      if (state.tab === 'watchlist' && !r.in_watchlist) return false;
-      if (state.tab === 'early' && r.in_watchlist) return false;
-      if (state.category !== 'all' && (r.category || 'Uncategorized') !== state.category) return false;
-      if (state.chain !== 'all' && !(r.chains || []).includes(state.chain)) return false;
-      if (state.capital !== 'all' && String(r.capital_tier_usd) !== state.capital) return false;
+    const list = R.rows.filter((r) => {
+      if (state.lane === 'watchlist' && !r.in_watchlist) return false;
+      if (state.lane === 'early' && r.in_watchlist) return false;
+      if (state.cat !== 'all' && (r.category || 'Uncategorized') !== state.cat) return false;
+      if (state.verdict !== 'all' && r.farm_verdict !== state.verdict) return false;
       if (q) {
-        const hay = `${r.name} ${r.slug} ${r.category || ''} ${(r.chains || []).join(' ')}`.toLowerCase();
+        const hay = `${r.name} ${r.slug} ${r.category || ''} ${r.chains.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-
-    filtered.sort((a, b) => {
-      const av = a[state.sortKey] ?? -Infinity;
-      const bv = b[state.sortKey] ?? -Infinity;
-      if (av === bv) return a.rank - b.rank;
-      return av < bv ? -state.sortDir : state.sortDir;
-    });
-    return filtered;
+    const cmp = {
+      rank: (a, b) => a.rank - b.rank,
+      ev: (a, b) => b.risk_adjusted_value_usd - a.risk_adjusted_value_usd,
+      odds: (a, b) => b.token_odds - a.token_odds,
+      nethr: (a, b) => b.net_per_hour_usd - a.net_per_hour_usd,
+      tvl: (a, b) => b.tvl_usd - a.tvl_usd,
+      growth: (a, b) => (b.change_7d ?? -999) - (a.change_7d ?? -999),
+    }[state.sort];
+    return [...list].sort(cmp || ((a, b) => a.rank - b.rank));
   }
 
-  function renderTopBar() {
-    return el('header', { class: 'topbar' },
-      el('div', null,
-        el('h1', { class: 'brand-title' },
-          el('span', { class: 'brand-dot' }),
-          'Pre-Token Alpha Radar'
-        ),
-        el('p', { class: 'brand-sub', text: `Model ${DATA.model_version}: Implied FDV = TVL × SectorM × Momentum × Maturity × Breadth (Global live median ${DATA.global_median_multiple.toFixed(3)}x)` })
-      ),
-      el('div', { class: 'meta-pills' },
-        el('div', { class: 'pill' }, 'Snapshot ', el('strong', { text: DATA.as_of })),
-        el('div', { class: 'pill' }, 'Watchlist ', el('strong', { text: `${DATA.watchlist_size}/${DATA.watchlist_size}` })),
-        el('div', { class: 'pill' }, 'Pre-Token ', el('strong', { text: String(DATA.board_size) })),
-        el('div', { class: 'pill' }, 'Live Peers ', el('strong', { text: String(DATA.live_size) }))
-      )
-    );
-  }
-
-  function renderKpis(rows) {
-    const isLive = state.tab === 'live';
-    const totalTvl = rows.reduce((acc, r) => acc + (r.tvl_usd || 0), 0);
-    const totalVal = rows.reduce((acc, r) => acc + (isLive ? r.mcap_usd : r.implied_value_usd), 0);
-    const sortedVals = rows.map((r) => (isLive ? r.mcap_usd : r.implied_value_usd)).sort((a, b) => a - b);
-    const medVal = sortedVals.length ? sortedVals[Math.floor(sortedVals.length / 2)] : 0;
-    const topMover = [...rows].filter((r) => typeof r.change_7d === 'number').sort((a, b) => b.change_7d - a.change_7d)[0];
-
-    return el('section', { class: 'kpis' },
-      el('div', { class: 'kpi' },
-        el('div', { class: 'kpi-label', text: isLive ? 'Filtered Live TVL' : 'Tokenless TVL (Filtered)' }),
-        el('div', { class: 'kpi-val', text: fmtUsd(totalTvl) }),
-        el('div', { class: 'kpi-sub', text: `${rows.length} protocols in current view` })
-      ),
-      el('div', { class: 'kpi' },
-        el('div', { class: 'kpi-label', text: isLive ? 'Aggregate Live Mcap' : 'Implied Launch FDV Pool' }),
-        el('div', { class: 'kpi-val', text: fmtUsd(totalVal) }),
-        el('div', { class: 'kpi-sub', text: isLive ? 'Market-observed capitalization' : 'Empirical sector-calibrated value' })
-      ),
-      el('div', { class: 'kpi' },
-        el('div', { class: 'kpi-label', text: isLive ? 'Median Live Mcap' : 'Median Implied FDV' }),
-        el('div', { class: 'kpi-val', text: fmtUsd(medVal) }),
-        el('div', { class: 'kpi-sub', text: `Floor ${fmtUsd(DATA.floor_usd)} watchlist` })
-      ),
-      el('div', { class: 'kpi' },
-        el('div', { class: 'kpi-label', text: 'Strongest 7d TVL Momentum' }),
-        el('div', { class: 'kpi-val pos', text: topMover ? fmtPct(topMover.change_7d) : 'n/a' }),
-        el('div', { class: 'kpi-sub', text: topMover ? `${topMover.name} (${topMover.category || 'Other'})` : 'No mover' })
-      )
-    );
-  }
-
-  function renderBenchmarks() {
-    const topBench = DATA.sector_benchmarks.slice(0, 8);
-    return el('div', { class: 'benchmarks' },
-      el('span', { class: 'bench-label', text: 'Live Sector Multiples (Mcap/TVL):' }),
-      ...topBench.map((b) =>
-        el('button', {
-          class: `chip${state.category === b.category ? ' active' : ''}`,
-          type: 'button',
-          text: `${b.category} ${b.shrunk_multiple.toFixed(2)}x (n=${b.live_count})`,
-          onclick: () => {
-            state.category = state.category === b.category ? 'all' : b.category;
-            render();
-          },
-        })
-      )
-    );
-  }
-
-  function renderControls() {
-    const categories = [...new Set(DATA.rows.map((r) => r.category || 'Uncategorized'))].sort();
-    const chains = [...new Set(DATA.rows.flatMap((r) => r.chains || []))].sort();
-
-    const tabs = [
-      ['all', `All Pre-Token (${DATA.board_size})`],
-      ['watchlist', `Watchlist >=$50M (${DATA.watchlist_size})`],
-      ['early', `Early Alpha <$50M (${DATA.early_size})`],
-      ['live', `Live Comparables (${DATA.live_size})`],
-    ];
-
-    return el('section', { class: 'controls' },
-      el('div', { class: 'tabs' },
-        ...tabs.map(([id, label]) =>
-          el('button', {
-            type: 'button',
-            class: `tab-btn${state.tab === id ? ' active' : ''}`,
-            text: label,
-            onclick: () => {
-              state.tab = id;
-              render();
-            },
-          })
-        )
-      ),
-      el('div', { class: 'filters' },
-        el('input', {
-          class: 'input',
-          type: 'search',
-          placeholder: 'Search protocol, slug, chain...',
-          value: state.q,
-          oninput: (e) => {
-            state.q = e.target.value;
-            render();
-          },
-        }),
-        el('select', {
-          class: 'select',
-          onchange: (e) => {
-            state.category = e.target.value;
-            render();
-          },
-        },
-          el('option', { value: 'all', text: 'All Categories' }),
-          ...categories.map((c) => {
-            const opt = el('option', { value: c, text: c });
-            if (state.category === c) opt.selected = true;
-            return opt;
-          })
-        ),
-        el('select', {
-          class: 'select',
-          onchange: (e) => {
-            state.chain = e.target.value;
-            render();
-          },
-        },
-          el('option', { value: 'all', text: 'All Chains' }),
-          ...chains.map((c) => {
-            const opt = el('option', { value: c, text: c });
-            if (state.chain === c) opt.selected = true;
-            return opt;
-          })
-        ),
-        el('select', {
-          class: 'select',
-          onchange: (e) => {
-            state.capital = e.target.value;
-            render();
-          },
-        },
-          ...[['all', 'All Capital Tiers'], ['50', '$50 Tier'], ['100', '$100 Tier'], ['200', '$200 Tier']].map(([v, label]) => {
-            const opt = el('option', { value: v, text: label });
-            if (state.capital === v) opt.selected = true;
-            return opt;
-          })
-        ),
-        el('button', {
-          type: 'button',
-          class: 'btn-reset',
-          text: 'Reset',
-          onclick: () => {
-            state.tab = 'all';
-            state.q = '';
-            state.category = 'all';
-            state.chain = 'all';
-            state.capital = 'all';
-            state.sortKey = 'implied_value_usd';
-            state.sortDir = -1;
-            render();
-          },
-        })
-      )
-    );
-  }
-
-  function renderProtocolDetail(row) {
+  function renderDetail(row) {
+    const pane = document.getElementById('detailPane');
     if (!row) {
-      return el('aside', { class: 'detail-card' },
-        el('p', { class: 'proto-meta', text: 'Select a protocol row to inspect its empirical valuation breakdown and farming playbook.' })
-      );
+      pane.innerHTML = `<div class="empty-detail">No matching protocol selected.</div>`;
+      return;
     }
-
-    const formulaText = `${fmtUsd(row.tvl_usd)} TVL × ${row.sector_multiple.toFixed(3)}x Sector × ${row.momentum_multiplier.toFixed(3)}x Mom × ${row.maturity_multiplier.toFixed(3)}x Mat × ${row.breadth_multiplier.toFixed(2)}x Chain = ${fmtUsd(row.implied_value_usd)}`;
-
-    return el('aside', { class: 'detail-card' },
-      el('div', { class: 'detail-header' },
-        el('div', null,
-          el('h2', { class: 'detail-title', text: `#${row.rank} ${row.name}` }),
-          el('div', { class: 'proto-meta' },
-            el('span', { class: `badge ${row.in_watchlist ? 'badge-wl' : 'badge-early'}`, text: row.in_watchlist ? 'WATCHLIST' : 'EARLY ALPHA' }),
-            ' ',
-            `${row.category || 'Uncategorized'} · ${(row.chains || []).slice(0, 3).join(', ') || 'Multi-chain'}`
-          )
-        ),
-        el('div', { class: 'detail-implied' },
-          el('div', { class: 'kpi-label', text: 'Implied FDV' }),
-          el('div', { class: 'big', text: fmtUsd(row.implied_value_usd) })
-        )
-      ),
-      el('div', { class: 'factor-grid' },
-        el('div', { class: 'factor' },
-          el('div', { class: 'k', text: 'Locked TVL & 7d Δ' }),
-          el('div', { class: 'v', text: `${fmtUsd(row.tvl_usd)} (${fmtPct(row.change_7d)})` })
-        ),
-        el('div', { class: 'factor' },
-          el('div', { class: 'k', text: 'Empirical Sector Mult' }),
-          el('div', { class: 'v', text: `${row.sector_multiple.toFixed(3)}x (${row.sector_live_peers} peers)` })
-        ),
-        el('div', { class: 'factor' },
-          el('div', { class: 'k', text: 'Momentum × Maturity' }),
-          el('div', { class: 'v', text: `${row.momentum_multiplier.toFixed(2)}x × ${row.maturity_multiplier.toFixed(2)}x (${fmtAge(row.age_days)})` })
-        ),
-        el('div', { class: 'factor' },
-          el('div', { class: 'k', text: 'Chain Breadth & Tier' }),
-          el('div', { class: 'v', text: `${row.breadth_multiplier.toFixed(2)}x (${(row.chains || []).length} chains) · $${row.capital_tier_usd}` })
-        )
-      ),
-      el('div', { class: 'formula-box', text: formulaText }),
-      el('h3', { class: 'steps-title', text: 'Actionable Farming Playbook (Cost & Time)' }),
-      el('ol', { class: 'steps-list' },
-        ...(row.farm_steps || []).map((step, i) =>
-          el('li', { class: 'step-item' },
-            el('span', { class: 'step-num', text: `0${i + 1}` }),
-            step
-          )
-        )
-      )
-    );
-  }
-
-  function sortHeader(label, key, isNum) {
-    const arrow = state.sortKey === key ? (state.sortDir === -1 ? ' ↓' : ' ↑') : '';
-    return el('th', {
-      class: isNum ? 'num' : '',
-      text: label + arrow,
-      onclick: () => {
-        if (state.sortKey === key) state.sortDir *= -1;
-        else {
-          state.sortKey = key;
-          state.sortDir = key === 'rank' ? 1 : -1;
-        }
-        render();
-      },
-    });
-  }
-
-  function renderTable(rows) {
-    const isLive = state.tab === 'live';
-    if (isLive) {
-      return el('section', { class: 'table-card' },
-        el('div', { class: 'table-head' },
-          el('span', { text: `Showing ${rows.length} live-token reference comparables` }),
-          el('span', { class: 'mono', text: 'Market-observed Mcap / TVL ratios' })
-        ),
-        el('div', { class: 'table-wrap' },
-          el('table', null,
-            el('thead', null,
-              el('tr', null,
-                el('th', { text: 'Protocol' }),
-                el('th', { text: 'Category' }),
-                el('th', { class: 'num', text: 'TVL' }),
-                el('th', { class: 'num', text: 'Live Mcap' }),
-                el('th', { class: 'num', text: 'Mcap/TVL' }),
-                el('th', { class: 'num', text: '7d Δ' })
-              )
-            ),
-            el('tbody', null,
-              ...rows.map((r) =>
-                el('tr', null,
-                  el('td', null, el('div', { class: 'proto-name', text: r.name }), el('div', { class: 'proto-meta', text: (r.chains || []).slice(0, 2).join(', ') })),
-                  el('td', { text: r.category || 'Other' }),
-                  el('td', { class: 'num mono', text: fmtUsd(r.tvl_usd) }),
-                  el('td', { class: 'num mono', text: fmtUsd(r.mcap_usd) }),
-                  el('td', { class: 'num mono', text: `${r.fdv_tvl_ratio.toFixed(3)}x` }),
-                  el('td', { class: `num ${(r.change_7d ?? 0) >= 0 ? 'pos' : 'neg'}`, text: fmtPct(r.change_7d) })
-                )
-              )
-            )
-          )
-        )
-      );
-    }
-
-    return el('section', { class: 'table-card' },
-      el('div', { class: 'table-head' },
-        el('span', { text: `Showing ${rows.length} pre-token protocols (click any row for detail & farm plan)` }),
-        el('span', { class: 'mono', text: `Sorted by ${state.sortKey}` })
-      ),
-      el('div', { class: 'table-wrap' },
-        el('table', null,
-          el('thead', null,
-            el('tr', null,
-              sortHeader('Rank', 'rank', false),
-              el('th', { text: 'Protocol' }),
-              sortHeader('TVL', 'tvl_usd', true),
-              sortHeader('7d Δ', 'change_7d', true),
-              sortHeader('Mult', 'sector_multiple', true),
-              sortHeader('Implied FDV', 'implied_value_usd', true),
-              sortHeader('Age', 'age_days', true)
-            )
-          ),
-          el('tbody', null,
-            ...rows.map((r) =>
-              el('tr', {
-                class: state.selectedSlug === r.slug ? 'selected' : '',
-                onclick: () => {
-                  state.selectedSlug = r.slug;
-                  render();
-                },
-              },
-                el('td', { class: 'mono', text: `#${r.rank}` }),
-                el('td', null,
-                  el('div', { class: 'proto-name' },
-                    r.name,
-                    el('span', { class: `badge ${r.in_watchlist ? 'badge-wl' : 'badge-early'}`, text: r.in_watchlist ? 'WL' : 'EARLY' })
-                  ),
-                  el('div', { class: 'proto-meta', text: `${r.category || 'Other'} · ${(r.chains || [])[0] || 'Multi'} · $${r.capital_tier_usd} tier` })
-                ),
-                el('td', { class: 'num mono', text: fmtUsd(r.tvl_usd) }),
-                el('td', { class: `num ${(r.change_7d ?? 0) >= 0 ? 'pos' : 'neg'}`, text: fmtPct(r.change_7d) }),
-                el('td', { class: 'num mono', text: `${r.sector_multiple.toFixed(2)}x` }),
-                el('td', { class: 'num mono', text: fmtUsd(r.implied_value_usd) }),
-                el('td', { class: 'num mono', text: fmtAge(r.age_days) })
-              )
-            )
-          )
-        )
-      )
-    );
+    const vClass = row.farm_verdict === 'FARM NOW' ? 'b-farm' : row.farm_verdict === 'MONITOR' ? 'b-mon' : 'b-low';
+    pane.innerHTML = `
+      <div class="detail-head">
+        <div>
+          <h2 class="detail-title">#${row.rank} ${esc(row.name)}</h2>
+          <div class="detail-meta">${esc(row.category || 'Uncategorized')} · ${esc(row.chains.slice(0, 3).join(', ') || 'Multi-chain')} · ${row.age_days ?? '?'}d live</div>
+        </div>
+        <span class="badge ${vClass}">${row.farm_verdict}</span>
+      </div>
+      <div class="detail-metrics">
+        <div class="d-box"><div class="lbl">Implied Value (OOS P10–P90)</div><div class="val">${fmtUsd(row.implied_value_usd)}</div><div class="detail-meta">${fmtUsd(row.value_low_usd)} – ${fmtUsd(row.value_high_usd)}</div></div>
+        <div class="d-box"><div class="lbl">Token Odds &amp; Risk-Adj EV</div><div class="val">${Math.round(row.token_odds * 100)}% · ${fmtUsd(row.risk_adjusted_value_usd)}</div><div class="detail-meta">Sector peer prior</div></div>
+        <div class="d-box"><div class="lbl">TVL &amp; 7d Growth</div><div class="val">${fmtUsd(row.tvl_usd)} (${fmtPct(row.change_7d)})</div><div class="detail-meta">${row.in_watchlist ? 'Watchlist >= $50M' : 'Early < $50M'}</div></div>
+        <div class="d-box"><div class="lbl">Farm Net $/hr Verdict</div><div class="val pos">$${row.net_per_hour_usd.toFixed(1)}/hr</div><div class="detail-meta">Gas $${row.est_cost_usd} · ${row.est_minutes} min · $${row.est_airdrop_usd} EV</div></div>
+      </div>
+      <div class="section-title">Kept Model Terms</div>
+      <div class="detail-meta">Sector Multiple: <strong>${row.sector_multiple.toFixed(3)}&times;</strong> (${row.sector_live_peers} peers) · TVL Scale Adj: <strong>${row.log_tvl_adj.toFixed(3)}&times;</strong></div>
+      <div class="section-title">Costed Farm Playbook</div>
+      <ol class="steps">${row.farm_steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+    `;
   }
 
   function render() {
-    const rows = getFilteredRows();
-    let activeProto = null;
-    if (state.tab !== 'live') {
-      activeProto = rows.find((r) => r.slug === state.selectedSlug) || rows[0] || DATA.rows[0] || null;
-      if (activeProto) state.selectedSlug = activeProto.slug;
-    } else {
-      activeProto = DATA.rows.find((r) => r.slug === state.selectedSlug) || DATA.rows[0] || null;
-    }
-    writeHashParams();
+    const tableWrap = document.getElementById('tableWrap');
+    const auditWrap = document.getElementById('auditWrap');
+    const controls = document.getElementById('controlsBar');
 
-    root.innerHTML = '';
-    root.appendChild(renderTopBar());
-    root.appendChild(renderKpis(rows));
-    root.appendChild(renderBenchmarks());
-    root.appendChild(renderControls());
-    root.appendChild(
-      el('main', { class: 'workspace' },
-        renderTable(rows),
-        renderProtocolDetail(activeProto)
-      )
-    );
-    root.setAttribute('aria-busy', 'false');
+    if (state.tab === 'audit') {
+      controls.classList.add('hidden');
+      tableWrap.classList.add('hidden');
+      auditWrap.classList.remove('hidden');
+      auditWrap.innerHTML = `
+        <div class="audit-grid">
+          <div>
+            <div class="section-title">2&times; Held-Out Cross-Validation Term Selection (${val.live_peers} Live Peers)</div>
+            <table>
+              <thead><tr><th>Term</th><th class="num">Kept</th><th class="num">Weight</th><th class="num">Split A ΔRMSE</th><th class="num">Split B ΔRMSE</th></tr></thead>
+              <tbody>${val.terms.map((t) => `<tr><td>${esc(t.label)}</td><td class="num">${t.kept ? '<span class="pos">YES</span>' : '<span class="neg">PRUNED</span>'}</td><td class="num">${t.weight.toFixed(4)}</td><td class="num">${t.split_a_delta_rmse.toFixed(4)}</td><td class="num">${t.split_b_delta_rmse.toFixed(4)}</td></tr>`).join('')}</tbody>
+            </table>
+          </div>
+          <div>
+            <div class="section-title">Sector Benchmarks (Shrunk FDV/TVL &amp; Empirical Token Rate)</div>
+            <table>
+              <thead><tr><th>Category</th><th class="num">Peers</th><th class="num">Token Rate</th><th class="num">Raw Median</th><th class="num">Shrunk</th></tr></thead>
+              <tbody>${R.sector_benchmarks.slice(0, 14).map((b) => `<tr><td>${esc(b.category)}</td><td class="num">${b.live_count}/${b.total_count}</td><td class="num">${Math.round(b.token_rate * 100)}%</td><td class="num">${b.raw_median.toFixed(3)}&times;</td><td class="num">${b.shrunk_multiple.toFixed(3)}&times;</td></tr>`).join('')}</tbody>
+            </table>
+          </div>
+        </div>`;
+      return;
+    }
+
+    auditWrap.classList.add('hidden');
+    tableWrap.classList.remove('hidden');
+
+    if (state.tab === 'live') {
+      controls.classList.add('hidden');
+      tableWrap.innerHTML = `
+        <table>
+          <thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">MCap</th><th class="num">FDV/TVL</th><th class="num">7d</th></tr></thead>
+          <tbody>${R.live.slice(0, 120).map((l) => `<tr><td><strong>${esc(l.name)}</strong></td><td>${esc(l.category || '—')}</td><td class="num">${fmtUsd(l.tvl_usd)}</td><td class="num">${fmtUsd(l.mcap_usd)}</td><td class="num">${l.fdv_tvl_ratio.toFixed(2)}&times;</td><td class="num ${(l.change_7d ?? 0) >= 0 ? 'pos' : 'neg'}">${fmtPct(l.change_7d)}</td></tr>`).join('')}</tbody>
+        </table>`;
+      return;
+    }
+
+    controls.classList.remove('hidden');
+    const rows = filteredRows();
+    if (!rows.some((r) => r.slug === state.selectedSlug)) {
+      state.selectedSlug = rows[0]?.slug ?? null;
+    }
+    const sel = rows.find((r) => r.slug === state.selectedSlug) ?? rows[0] ?? null;
+    renderDetail(sel);
+
+    tableWrap.innerHTML = `
+      <table>
+        <thead><tr><th>#</th><th>Protocol</th><th class="num">TVL</th><th class="num">Implied</th><th class="num">Odds</th><th class="num">Net $/hr</th><th>Verdict</th></tr></thead>
+        <tbody>${rows.map((r) => {
+          const vc = r.farm_verdict === 'FARM NOW' ? 'b-farm' : r.farm_verdict === 'MONITOR' ? 'b-mon' : 'b-low';
+          const lc = r.in_watchlist ? 'b-watch' : 'b-early';
+          return `<tr data-slug="${esc(r.slug)}" class="${r.slug === state.selectedSlug ? 'selected' : ''}">
+            <td class="num">${r.rank}</td>
+            <td><strong>${esc(r.name)}</strong> <span class="badge ${lc}">${r.in_watchlist ? 'WL' : 'EARLY'}</span><br><span class="detail-meta">${esc(r.category || 'Uncategorized')}</span></td>
+            <td class="num">${fmtUsd(r.tvl_usd)}</td>
+            <td class="num"><strong>${fmtUsd(r.implied_value_usd)}</strong></td>
+            <td class="num">${Math.round(r.token_odds * 100)}%</td>
+            <td class="num pos">$${r.net_per_hour_usd.toFixed(0)}</td>
+            <td><span class="badge ${vc}">${r.farm_verdict}</span></td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>`;
+
+    tableWrap.querySelectorAll('tr[data-slug]').forEach((tr) => {
+      tr.addEventListener('click', () => {
+        state.selectedSlug = tr.getAttribute('data-slug');
+        render();
+      });
+    });
   }
 
-  readHashParams();
+  document.querySelectorAll('.tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.tab = btn.dataset.tab;
+      render();
+    });
+  });
+
+  document.getElementById('qInput').addEventListener('input', (e) => { state.q = e.target.value; render(); });
+  document.getElementById('laneSelect').addEventListener('change', (e) => { state.lane = e.target.value; render(); });
+  document.getElementById('catSelect').addEventListener('change', (e) => { state.cat = e.target.value; render(); });
+  document.getElementById('verdictSelect').addEventListener('change', (e) => { state.verdict = e.target.value; render(); });
+  document.getElementById('sortSelect').addEventListener('change', (e) => { state.sort = e.target.value; render(); });
+
   render();
 })();
-

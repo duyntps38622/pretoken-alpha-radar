@@ -1,15 +1,67 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pre-Token Alpha Radar — Empirical Launch Valuation &amp; Farming Terminal</title>
-<link rel="stylesheet" href="app.css">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pre-Token Alpha Radar — Empirical Launch Valuation &amp; Farm Desk</title>
+  <link rel="stylesheet" href="./app.css" />
 </head>
 <body>
-<div id="app" class="shell" aria-busy="true"></div>
-<script src="../data.js"></script>
-<script src="app.js"></script>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">α</div>
+        <div>
+          <h1>Pre-Token Alpha Radar</h1>
+          <p class="sub" id="metaLine">Loading snapshot...</p>
+        </div>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="radar">Pre-Token Radar</button>
+        <button class="tab" data-tab="live">Live Token Peers</button>
+        <button class="tab" data-tab="audit">Model &amp; 2× Held-Out CV</button>
+      </div>
+    </header>
+
+    <section class="integrity-strip" id="integrityStrip"></section>
+    <section class="kpi-grid" id="kpiGrid"></section>
+
+    <main class="workspace">
+      <section class="board-pane">
+        <div class="controls" id="controlsBar">
+          <input id="qInput" type="search" placeholder="Filter protocol, slug, or chain..." />
+          <select id="laneSelect">
+            <option value="all">All Lanes</option>
+            <option value="watchlist">Watchlist (&ge;$50M)</option>
+            <option value="early">Early (&lt;$50M)</option>
+          </select>
+          <select id="catSelect"><option value="all">All Categories</option></select>
+          <select id="verdictSelect">
+            <option value="all">All Verdicts</option>
+            <option value="FARM NOW">FARM NOW</option>
+            <option value="MONITOR">MONITOR</option>
+            <option value="LOW EV">LOW EV</option>
+          </select>
+          <select id="sortSelect">
+            <option value="rank">Sort: Rank (Implied)</option>
+            <option value="ev">Sort: Risk-Adj EV</option>
+            <option value="odds">Sort: Token Odds</option>
+            <option value="nethr">Sort: Net $/hr</option>
+            <option value="tvl">Sort: TVL</option>
+            <option value="growth">Sort: 7d Growth</option>
+          </select>
+        </div>
+
+        <div class="table-wrap" id="tableWrap"></div>
+        <div class="audit-wrap hidden" id="auditWrap"></div>
+      </section>
+
+      <aside class="detail-pane" id="detailPane">
+        <div class="empty-detail">Select a protocol to inspect its valuation model, OOS band, token odds, and costed farm plan.</div>
+      </aside>
+    </main>
+  </div>
+  <script src="../data.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>
-
