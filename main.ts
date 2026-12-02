@@ -25,15 +25,13 @@ function arg(name: string, fallback: string): string {
 function copyDir(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
   mkdirSync(to, { recursive: true, mode: 0o755 });
-  chmodSync(to, 0o755);
   const copied: string[] = [];
   for (const name of readdirSync(from).sort()) {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
     if (!statSync(src).isFile()) continue;
     const dst = join(to, name);
-    copyFileSync(src, dst);
-    chmodSync(dst, 0o644);
+    writeFileSync(dst, readFileSync(src), { mode: 0o644 });
     copied.push(name);
   }
   return copied;
@@ -60,10 +58,7 @@ if (issue !== null) {
 if (!existsSync(out)) mkdirSync(out, { recursive: true, mode: 0o755 });
 
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`, { mode: 0o644 });
-chmodSync(join(out, 'board.json'), 0o644);
-
 writeFileSync(join(out, 'data.js'), dataScript(radar), { mode: 0o644 });
-chmodSync(join(out, 'data.js'), 0o644);
 
 const dashFiles = copyDir(join(here, 'dashboard'), join(out, 'dashboard'));
 
@@ -90,7 +85,6 @@ const dossier = buildDossier(out, {
   dashboard: { max_files: 400, max_bytes: 4_194_304 },
 });
 writeFileSync(join(out, 'dossier.json'), dossier, { mode: 0o644 });
-chmodSync(join(out, 'dossier.json'), 0o644);
 
 process.stdout.write(
   `token-radar: ${snapshot.protocols.length} total, ${snapshot.watchlist.length} watchlist, ${board.length} ranked (${radar.early_size} early, ${radar.live_size} live)\n` +
