@@ -57,8 +57,7 @@ if (issue !== null) {
   process.exit(1);
 }
 
-mkdirSync(out, { recursive: true, mode: 0o755 });
-chmodSync(out, 0o755);
+if (!existsSync(out)) mkdirSync(out, { recursive: true, mode: 0o755 });
 
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`, { mode: 0o644 });
 chmodSync(join(out, 'board.json'), 0o644);
